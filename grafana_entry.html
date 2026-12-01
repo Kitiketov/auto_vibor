@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дашборд расходов X5</title>
+<style>
+  body { max-width: 32rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+</style>
+<main><p id="status" role="status">Открываем Grafana…</p></main>
+<script>
+  async function openDashboard() {
+    const status = document.querySelector('#status');
+    const token = new URLSearchParams(location.hash.slice(1)).get('login');
+    history.replaceState(null, '', location.pathname);
+    if (!token) {
+      status.textContent = 'Запроси новую ссылку через /grafana в Telegram.';
+      return;
+    }
+    try {
+      const response = await fetch('/grafana-session', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token}),
+      });
+      if (response.ok) {
+        location.replace('/grafana/d/x5-spending');
+        return;
+      }
+    } catch {}
+    status.textContent = 'Ссылка недоступна. Запроси новую через /grafana в Telegram.';
+  }
+  openDashboard();
+</script>

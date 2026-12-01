@@ -82,7 +82,7 @@ docker compose --profile telegram run --rm --no-deps telegram --chat-id
 
 - `/status` показывает состояние воркера и время последнего успешного импорта.
 - `/stats` показывает число чеков, сумму и основные группы расходов за прошлый месяц.
-- `/grafana` присылает ссылку на дашборд из `X5_GRAFANA_URL`.
+- `/grafana` присылает адрес из `X5_GRAFANA_URL`. Для уже доступной Grafana можно указать HTTP-адрес. Когда включён HTTPS-шлюз X5, бот выдаёт одноразовую ссылку доступа.
 - `/sync` ставит импорт в очередь. В режиме автосохранения действуют правила `X5_APPLY_STORE`.
 - `/reauth` выдаёт одноразовую ссылку для входа с телефона, если настроен HTTPS-адрес. Без адреса показывает запасной способ восстановления.
 
@@ -99,6 +99,24 @@ tailscale serve --bg --https=8443 http://127.0.0.1:3330
 ### Восстановление сессии X5
 
 #### Вход с телефона
+
+Если на сервере уже есть действующий TLS-сертификат для его публичного IP, можно запустить шлюз Compose и открывать обе команды бота по IP на отдельном порту. Пример для `.env`:
+
+```dotenv
+COMPOSE_PROFILES=telegram,reauth,gateway
+X5_PUBLIC_PORT=9443
+X5_TLS_CERT_NAME=имя-сертификата-в-letsencrypt
+X5_REAUTH_URL=https://203.0.113.10:9443
+X5_GRAFANA_URL=https://203.0.113.10:9443/grafana/d/x5-spending
+X5_GRAFANA_ROOT_URL=https://203.0.113.10:9443/grafana/
+X5_GRAFANA_GATE=1
+X5_GRAFANA_SUB_PATH=true
+X5_GRAFANA_COOKIE_SECURE=true
+```
+
+Шлюз использует файлы сертификата из `/etc/letsencrypt/live` и `/etc/letsencrypt/archive`. Продление делает существующая настройка Let's Encrypt на сервере. Grafana доступна через одноразовую ссылку бота и свой вход. [Сертификаты Let's Encrypt для IP](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability)
+
+#### Вход через приватный HTTPS-прокси
 
 Подготовь приватный HTTPS-адрес, который проксирует запросы на `http://127.0.0.1:3331` сервера. Например, если сервер и телефон уже подключены к одному Tailscale, запусти на сервере:
 

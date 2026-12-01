@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from operations import init_operations, reauth_link, reauth_origin, request_sync
+from operations import grafana_link, init_operations, reauth_link, reauth_origin, request_sync
 from receipts import month_start
 
 
@@ -123,12 +123,15 @@ def command_reply(db, update, chat, now):
         url = os.getenv("X5_GRAFANA_URL", "").strip()
         try:
             parts = urlsplit(url)
-            if (parts.scheme == "https" and parts.hostname and not parts.username
+            if (parts.scheme in ("http", "https") and parts.hostname and not parts.username
                     and not parts.password and not any(char.isspace() for char in url)):
+                if os.getenv("X5_GRAFANA_GATE") == "1":
+                    origin = reauth_origin(f"{parts.scheme}://{parts.netloc}")
+                    url = grafana_link(db, origin)
                 return f"Дашборд расходов X5\n{url}"
         except ValueError:
             pass
-        return "Ссылка на Grafana ещё не настроена. Укажи HTTPS-адрес дашборда в X5_GRAFANA_URL."
+        return "Ссылка на Grafana ещё не настроена. Укажи адрес дашборда в X5_GRAFANA_URL."
     if command == "/sync":
         request_sync(db)
         return "Запуск поставлен в очередь. Результат смотри в /status."

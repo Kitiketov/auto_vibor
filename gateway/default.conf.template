@@ -1,0 +1,29 @@
+server {
+    listen 443 ssl;
+    server_name _;
+    ssl_certificate /etc/letsencrypt/live/${X5_TLS_CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${X5_TLS_CERT_NAME}/privkey.pem;
+
+    access_log off;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $x5_app http://reauth:3331;
+    set $grafana_app http://grafana:3000;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto https;
+
+    location = /grafana-access {
+        internal;
+        proxy_pass $x5_app/grafana-access;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+    }
+
+    location /grafana/ {
+        auth_request /grafana-access;
+        proxy_pass $grafana_app$request_uri;
+    }
+
+    location / {
+        proxy_pass $x5_app$request_uri;
+    }
+}

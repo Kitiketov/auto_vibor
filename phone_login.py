@@ -11,16 +11,21 @@ from urllib.parse import urlsplit
 import psycopg
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
-from operations import claim_reauth_link, init_operations, reauth_origin, request_sync, update_status
+from operations import (
+    claim_reauth_link, has_grafana_session, init_operations, open_grafana_session,
+    reauth_origin, request_sync, update_status,
+)
 from worker import save_session
 from x5 import CABINET
 
 
 PAGE = Path(__file__).with_name("phone_login.html").read_bytes()
+GRAFANA_PAGE = Path(__file__).with_name("grafana_entry.html").read_bytes()
 VIEWPORT = {"width": 420, "height": 780}
 SITE_HOSTS = {"x5club.ru", "id.x5.ru"}
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 COOKIE = "__Host-x5-phone-login"
+GRAFANA_COOKIE = "__Secure-x5-grafana"
 
 
 class LoginServer(HTTPServer):
@@ -129,6 +134,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/":
                 self.reply(200, PAGE, "text/html; charset=utf-8")
+            elif self.path == "/grafana-entry":
+                self.reply(200, GRAFANA_PAGE, "text/html; charset=utf-8")
+            elif self.path == "/grafana-access":
+                ticket = SimpleCookie(self.headers.get("Cookie", "")).get(GRAFANA_COOKIE)
+                if not ticket or not TOKEN.fullmatch(ticket.value):
+                    self.reply(401)
+                    return
+                with psycopg.connect(autocommit=True, connect_timeout=5) as db:
+                    self.reply(204 if has_grafana_session(db, ticket.value) else 401)
             elif self.path in ("/status", "/frame"):
                 if not self.authorized():
                     self.reply(401)
@@ -158,10 +172,16 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 self.reply(400)
                 return
-            if self.path == "/claim":
+            if self.path in ("/claim", "/grafana-session"):
                 token = data.get("token")
                 if not isinstance(token, str) or not TOKEN.fullmatch(token):
                     self.reply(400)
+                    return
+                if self.path == "/grafana-session":
+                    with psycopg.connect(autocommit=True, connect_timeout=5) as db:
+                        session = open_grafana_session(db, token)
+                    cookie = f"{GRAFANA_COOKIE}={session}; Secure; HttpOnly; SameSite=Lax; Path=/grafana/; Max-Age=28800"
+                    self.reply(204 if session else 410, cookie=cookie if session else None)
                     return
                 status = self.server.start_login(token)
                 cookie = f"{COOKIE}={self.server.session}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=600"

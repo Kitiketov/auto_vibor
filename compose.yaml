@@ -34,6 +34,7 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       X5_REAUTH_URL: ${X5_REAUTH_URL:-}
       X5_GRAFANA_URL: ${X5_GRAFANA_URL:-}
+      X5_GRAFANA_GATE: ${X5_GRAFANA_GATE:-0}
     depends_on:
       worker:
         condition: service_started
@@ -59,6 +60,26 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  gateway:
+    image: nginx:alpine
+    profiles: [gateway]
+    environment:
+      X5_TLS_CERT_NAME: ${X5_TLS_CERT_NAME:-x5}
+      NGINX_ENVSUBST_FILTER: "^X5_TLS_CERT_NAME$"
+    ports:
+      - "${X5_PUBLIC_PORT:-9443}:443"
+    volumes:
+      - ./gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt/live/${X5_TLS_CERT_NAME:-x5}:/etc/letsencrypt/live/${X5_TLS_CERT_NAME:-x5}:ro
+      - /etc/letsencrypt/archive/${X5_TLS_CERT_NAME:-x5}:/etc/letsencrypt/archive/${X5_TLS_CERT_NAME:-x5}:ro
+    command: ["sh", "-c", "set -e; /docker-entrypoint.sh nginx -t; (while sleep 3600; do nginx -s reload; done) & exec nginx -g 'daemon off;'"]
+    depends_on:
+      reauth:
+        condition: service_started
+      grafana:
+        condition: service_started
+    restart: unless-stopped
+
   db:
     image: postgres:16-alpine
     environment:
@@ -81,6 +102,9 @@ services:
     image: grafana/grafana:13.0.2
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: ${X5_GRAFANA_ROOT_URL:-http://localhost:3000/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: ${X5_GRAFANA_SUB_PATH:-false}
+      GF_SECURITY_COOKIE_SECURE: ${X5_GRAFANA_COOKIE_SECURE:-false}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}
     ports:
