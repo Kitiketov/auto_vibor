@@ -40,6 +40,9 @@ class LoginServer(HTTPServer):
         self.session = None
         self.deadline = 0
         self.status = "idle"
+        self.save_error = False
+        self.next_check = 0
+        self.login_progress = None
 
     def close_browser(self):
         if self.browser:
@@ -50,10 +53,19 @@ class LoginServer(HTTPServer):
         self.browser = self.page = self.context = None
 
     def service_actions(self):
-        if self.session and time.monotonic() >= self.deadline:
+        now = time.monotonic()
+        if self.session and now >= self.deadline:
             self.close_browser()
             self.session = None
             self.status = "idle"
+        elif self.status == "login" and self.page and now >= self.next_check:
+            self.next_check = now + 2
+            try:
+                # Let Playwright process navigation while the phone is in the dialer.
+                self.page.wait_for_timeout(20)
+                self.login_progress = self.check_login()
+            except (BrowserError, psycopg.Error):
+                self.login_progress = "Сервер пока не смог проверить вход. Пробуем ещё раз…"
 
     def start_login(self, token):
         self.service_actions()
@@ -64,6 +76,9 @@ class LoginServer(HTTPServer):
         self.session = secrets.token_urlsafe(32)
         self.deadline = time.monotonic() + 600
         self.status = "login"
+        self.save_error = False
+        self.next_check = 0
+        self.login_progress = None
         try:
             self.browser = self.playwright.chromium.launch(channel="chromium", headless=True)
             self.context = self.browser.new_context(
@@ -72,6 +87,7 @@ class LoginServer(HTTPServer):
             self.page = self.context.new_page()
             self.page.set_default_timeout(5_000)
             self.page.route(OTHER_SITES, self.guard_navigation)
+            self.page.on("framenavigated", self.log_login_navigation)
             self.context.on("page", lambda page: page.close() if page is not self.page else None)
             self.page.goto(CABINET, wait_until="domcontentloaded", timeout=12_000)
         except BrowserError:
@@ -80,6 +96,18 @@ class LoginServer(HTTPServer):
             self.status = "idle"
             return 503
         return 200
+
+    def log_login_navigation(self, frame):
+        if frame != self.page.main_frame:
+            return
+        url = urlsplit(frame.url)
+        if url.hostname == "id.x5.ru":
+            stage = "X5ID"
+        elif url.hostname == "x5club.ru":
+            stage = "callback" if url.path.startswith("/auth/") else "cabinet" if url.path.startswith("/lk") else "club"
+        else:
+            stage = "browser transition"
+        print(f"X5ID navigation: {stage}", flush=True)
 
     def guard_navigation(self, route):
         request = route.request
@@ -96,8 +124,14 @@ class LoginServer(HTTPServer):
             return
         with psycopg.connect(autocommit=True, connect_timeout=5) as db:
             if not db.execute("SELECT pg_try_advisory_lock(12305, 1)").fetchone()[0]:
-                return
-            save_session(self.context, self.state_path)
+                return "X5ID подтвердил вход. Ждём завершения текущей синхронизации, чтобы сохранить сессию."
+            try:
+                save_session(self.context, self.state_path)
+            except OSError as error:
+                if not self.save_error:
+                    print(f"X5ID session write failed: {type(error).__name__} (errno {error.errno})", flush=True)
+                    self.save_error = True
+                return "X5ID подтвердил вход, но сервер пока не может сохранить сессию. Оставь страницу открытой."
             update_status(db, "pending")
             request_sync(db)
         self.close_browser()
@@ -149,10 +183,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.authorized():
                     self.reply(401)
                     return
-                self.server.check_login()
+                progress = self.server.login_progress
                 payload = {"state": self.server.status}
                 if self.path == "/controls" and self.server.status == "login":
-                    payload.update(describe_login(self.server.page))
+                    if progress:
+                        payload.update(fields=[], buttons=[], calls=[], messages=[progress])
+                    else:
+                        payload.update(describe_login(self.server.page))
                 self.reply(200, json.dumps(payload).encode())
             else:
                 self.reply(404)

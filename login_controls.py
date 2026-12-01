@@ -44,7 +44,8 @@ PROJECT = r"""() => {
     const messages = body.split(/\n+/).map(line => line.trim()).filter(line =>
         line.length <= 180 && /подтверд|введите|код|проверь|звон|подожд|отправ|попробуй|ошиб|неверн|ист[её]к|ещ[её]|приложени/i.test(line)
     ).slice(0,6);
-    return {fields,buttons,messages,calls};
+    const awaitingCall = /проверяем.{0,70}звон|проверяем[^\n]*с вашего номера|ожидаем.{0,45}звон/i.test(body.replace(/\s+/g,' '));
+    return {fields,buttons,messages,calls,awaitingCall};
 }"""
 
 

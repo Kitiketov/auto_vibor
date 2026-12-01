@@ -17,9 +17,14 @@ from receipts import month_start
 
 TZ = ZoneInfo("Asia/Yekaterinburg")
 STORES = {"D": "Пятёрочка", "S": "Перекрёсток"}
+MONTH_NAMES = (
+    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+)
 HELP = (
     "/status — состояние воркера и последний успешный импорт\n"
-    "/stats — расходы за прошлый месяц\n"
+    "/stats — расходы с начала месяца\n"
+    "/stats prev — расходы за прошлый месяц\n"
     "/grafana — дашборд расходов\n"
     "/sync — запустить синхронизацию\n"
     "/reauth — восстановить сессию X5ID"
@@ -72,10 +77,12 @@ def rubles(value):
     return f"{value:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
 
 
-def monthly_stats(db, now):
-    first = month_start(now.date(), -1)
-    last = month_start(now.date())
-    span = (datetime.combine(first, wall_time.min, TZ), datetime.combine(last, wall_time.min, TZ))
+def monthly_stats(db, now, *, previous=False):
+    now = now.astimezone(TZ)
+    first = month_start(now.date(), -1 if previous else 0)
+    end = datetime.combine(month_start(now.date()), wall_time.min, TZ) if previous else now
+    last_day = end.date() - timedelta(days=1) if previous else now.date()
+    span = (datetime.combine(first, wall_time.min, TZ), end)
     count, total = db.execute("""
         SELECT count(*) FILTER (WHERE paid >= 0), coalesce(sum(paid),0) FROM purchase_totals
         WHERE created >= %s AND created < %s
@@ -85,7 +92,11 @@ def monthly_stats(db, now):
         WHERE created >= %s AND created < %s AND paid IS NOT NULL
         GROUP BY 1 ORDER BY 2 DESC LIMIT 5
     """, span).fetchall()
-    lines = [f"Расходы X5 за {first:%m.%Y}", f"Чеков: {count} · Сумма: {rubles(total)}"]
+    lines = [
+        f"Расходы X5 · {MONTH_NAMES[first.month - 1]} {first.year}",
+        f"Период: {first:%d.%m.%Y} – {last_day:%d.%m.%Y}",
+        f"Чеков: {count} · Сумма: {rubles(total)}",
+    ]
     lines.extend(f"• {name} — {rubles(amount)}" for name, amount in groups)
     return first, "\n".join(lines)
 
@@ -118,7 +129,10 @@ def command_reply(db, update, chat, now):
     if command == "/status":
         return status_text(db, now)
     if command == "/stats":
-        return monthly_stats(db, now)[1]
+        args = text.split(maxsplit=1)[1:]
+        if args and args[0].strip().lower() not in ("prev", "прошлый"):
+            return "Используй /stats для текущего месяца или /stats prev для прошлого."
+        return monthly_stats(db, now, previous=bool(args))[1]
     if command == "/grafana":
         url = os.getenv("X5_GRAFANA_URL", "").strip()
         try:
@@ -163,7 +177,7 @@ def notifications(db, bot, now):
     month = month_start(now.date())
     if not success or success.astimezone(TZ).date() < month:
         return
-    last_month, report = monthly_stats(db, now)
+    last_month, report = monthly_stats(db, now, previous=True)
     send_once(db, bot, f"stats:{last_month}", report)
     plans = db.execute(
         "SELECT store, saved_categories FROM category_plans WHERE month=%s", (month,)
@@ -183,7 +197,7 @@ def serve(db, bot):
     offset = row[0] if row else 0
     bot.call("setMyCommands", commands=[
         {"command": command, "description": desc} for command, desc in (
-            ("status", "Состояние воркера"), ("stats", "Расходы за прошлый месяц"),
+            ("status", "Состояние воркера"), ("stats", "Расходы с начала месяца"),
             ("grafana", "Дашборд расходов"),
             ("sync", "Запустить синхронизацию"), ("reauth", "Восстановить сессию X5ID"),
         )

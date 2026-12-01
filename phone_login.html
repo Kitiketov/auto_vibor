@@ -39,6 +39,7 @@
   let running = false;
   let busy = false;
   let signature;
+  let dialerOpened = false;
 
   function stop(message) {
     running = false;
@@ -79,6 +80,11 @@
   }
   function render(data) {
     statusLine.textContent = data.messages.join('\n') || 'Продолжи вход в X5ID.';
+    if (data.calls?.length && !dialerOpened) {
+      statusLine.textContent = 'Для входа X5ID просит позвонить со своего номера.';
+    } else if (data.awaitingCall || (dialerOpened && data.calls?.length)) {
+      statusLine.textContent = 'X5ID проверяет звонок. Если ты уже позвонил, просто дождись подтверждения.';
+    }
     statusLine.style.whiteSpace = 'pre-line';
     const next = JSON.stringify([data.fields, data.buttons, data.calls]);
     if (signature === next) return;
@@ -95,11 +101,12 @@
       link.className = 'call';
       link.href = 'tel:' + number;
       link.textContent = 'Позвонить';
+      link.addEventListener('click', () => { dialerOpened = true; });
       calls.append(label, link);
     }
     if (data.calls?.length) {
       const note = document.createElement('p');
-      note.textContent = 'После звонка вернись на эту страницу.';
+      note.textContent = 'X5ID сам завершит звонок. Затем вернись сюда: проверка продолжится, даже пока открыта звонилка.';
       calls.append(note);
     }
     const kinds = [...new Set(data.fields.map(field => field.kind))];
@@ -171,6 +178,8 @@
           const data = await response.json();
           if (data.state === 'done') return stop('X5ID подключён. Синхронизация запустится сама.');
           if (!busy) render(data);
+        } else if (response.status >= 500) {
+          errorLine.textContent = 'Сервер пока не смог проверить вход. Пробуем ещё раз…';
         }
       } catch {
         errorLine.textContent = 'Восстанавливаем соединение…';

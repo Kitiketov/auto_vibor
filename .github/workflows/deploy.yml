@@ -47,4 +47,4 @@ jobs:
               -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keydir/known_hosts" \
               "$DEPLOY_USER@$DEPLOY_HOST" \
-              "cd '$DEPLOY_PATH' && test -s .env && mkdir -p .x5-state && tar -xf - && docker compose config --quiet && docker compose up -d --build --wait --wait-timeout 120"
+              "cd '$DEPLOY_PATH' && test -s .env && test ! -L .x5-state && mkdir -p .x5-state && tar -xf - && docker compose config --quiet && docker compose build worker && docker compose run --rm --no-deps --user 0:0 --entrypoint sh worker -ec 'test ! -L /state/session.json; chown 1000:1000 /state; chmod 700 /state; if test -f /state/session.json; then chown 1000:1000 /state/session.json; chmod 600 /state/session.json; fi' && docker compose up -d --wait --wait-timeout 120"
