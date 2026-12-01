@@ -29,20 +29,28 @@ PROJECT = r"""() => {
     for (const el of root.querySelectorAll('button, a, [role=button], input[type=submit]')) {
         if (!shown(el)) continue;
         const label = text(el) || (el.type === 'submit' ? el.value : '');
-        if (!/^(?:войти|далее|дальше|продолжить(?: вход)?|назад|подтвердить(?: вход| номер| код)?|(?:получить|прислать|отправить|запросить|ввести) (?:новый )?(?:(?:смс|sms)[- ]?)?код(?: (?:повторно|по (?:смс|sms)|в (?:смс|sms)))?|(?:отправить|получить) (?:смс|sms)(?: повторно)?|войти по (?:смс|sms|паролю|коду)|(?:выбрать )?другой способ(?: входа)?|не приш[её]л код\??|повторить(?: отправку)?|запросить звонок|изменить номер(?: телефона)?|смс|sms|код (?:в|из|по) (?:смс|sms)|подтвердить в приложении)$/i.test(label)) continue;
+        if (!/^(?:войти|далее|дальше|продолжить(?: вход)?|назад|подтвердить(?: вход| номер| код)?|(?:получить|прислать|отправить|запросить|ввести) (?:новый )?(?:(?:смс|sms)[- ]?)?код(?: (?:повторно|(?:по|в|из) (?:смс|sms)))?|(?:отправить|получить) (?:смс|sms)(?: повторно)?|(?:войти|подтвердить(?: вход)?) (?:по|через) (?:смс|sms|паролю|коду(?: из (?:смс|sms))?)|(?:выбрать )?другой способ(?: входа)?|не приш[её]л код\??|повторить(?: отправку)?|запросить звонок|изменить номер(?: телефона)?|смс|sms|код (?:в|из|по) (?:смс|sms)|подтвердить в приложении)$/i.test(label)) continue;
         buttons.push({id:id(el,'b'+buttons.length), label, enabled:!el.matches(':disabled,[aria-disabled=true]'),
             submit:el.tagName !== 'A' && el.type === 'submit'});
     }
+    const calls = [];
+    if (/позвоните|позвонить|подтвердите вход/i.test(body)) {
+        for (const link of root.querySelectorAll('a[href^="tel:"]')) {
+            if (!shown(link)) continue;
+            const number = link.getAttribute('href').slice(4).replace(/[ ()-]/g, '');
+            if (/^\+?[0-9]{7,15}$/.test(number) && !calls.includes(number)) calls.push(number);
+        }
+    }
     const messages = body.split(/\n+/).map(line => line.trim()).filter(line =>
-        line.length <= 180 && /подтверд|введите|код|проверь|звонок|подожд|отправ|попробуй|ошиб|неверн|ист[её]к|ещ[её]|приложени/i.test(line)
+        line.length <= 180 && /подтверд|введите|код|проверь|звон|подожд|отправ|попробуй|ошиб|неверн|ист[её]к|ещ[её]|приложени/i.test(line)
     ).slice(0,6);
-    return {fields,buttons,messages};
+    return {fields,buttons,messages,calls};
 }"""
 
 
 def describe_login(page):
     if urlsplit(page.url).hostname != LOGIN_HOST:
-        return {"fields": [], "buttons": [], "messages": ["Ожидаем ответ X5ID…"]}
+        return {"fields": [], "buttons": [], "calls": [], "messages": ["Ожидаем ответ X5ID…"]}
     return page.evaluate(PROJECT)
 
 

@@ -11,9 +11,11 @@
   h1 { margin: 0 0 12px; font-size: 1.5rem; }
   p { margin: 8px 0; line-height: 1.4; }
   label { display: block; margin-top: 16px; }
-  button, input { box-sizing: border-box; width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid #96a89b; border-radius: 10px; padding: 8px 12px; background: white; font: inherit; }
+  button, input, a.call { box-sizing: border-box; width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid #96a89b; border-radius: 10px; padding: 8px 12px; background: white; font: inherit; }
   button { cursor: pointer; }
-  button.primary { background: #246340; border-color: #246340; color: white; }
+  button.primary, a.call { background: #246340; border-color: #246340; color: white; }
+  a.call { display: grid; place-items: center; text-decoration: none; }
+  .number { text-align: center; font-size: 1.15rem; font-weight: 650; }
   button:disabled { opacity: .48; }
   #error { color: #8d291f; }
 </style>
@@ -21,6 +23,7 @@
   <section>
     <h1>Вход в X5ID</h1>
     <p id="status" role="status">Открываем вход…</p>
+    <div id="calls"></div>
     <div id="fields"></div>
     <div id="buttons"></div>
     <p id="error" role="alert"></p>
@@ -30,6 +33,7 @@
   const statusLine = document.querySelector('#status');
   const errorLine = document.querySelector('#error');
   const fields = document.querySelector('#fields');
+  const calls = document.querySelector('#calls');
   const buttons = document.querySelector('#buttons');
   const labels = {phone: 'Номер телефона', code: 'Код подтверждения', password: 'Пароль'};
   let running = false;
@@ -39,6 +43,7 @@
   function stop(message) {
     running = false;
     fields.replaceChildren();
+    calls.replaceChildren();
     buttons.replaceChildren();
     errorLine.textContent = '';
     statusLine.textContent = message;
@@ -75,12 +80,28 @@
   function render(data) {
     statusLine.textContent = data.messages.join('\n') || 'Продолжи вход в X5ID.';
     statusLine.style.whiteSpace = 'pre-line';
-    const next = JSON.stringify([data.fields, data.buttons]);
+    const next = JSON.stringify([data.fields, data.buttons, data.calls]);
     if (signature === next) return;
     signature = next;
     const prior = values();
     fields.replaceChildren();
+    calls.replaceChildren();
     buttons.replaceChildren();
+    for (const number of data.calls || []) {
+      const label = document.createElement('p');
+      label.className = 'number';
+      label.textContent = number;
+      const link = document.createElement('a');
+      link.className = 'call';
+      link.href = 'tel:' + number;
+      link.textContent = 'Позвонить';
+      calls.append(label, link);
+    }
+    if (data.calls?.length) {
+      const note = document.createElement('p');
+      note.textContent = 'После звонка вернись на эту страницу.';
+      calls.append(note);
+    }
     const kinds = [...new Set(data.fields.map(field => field.kind))];
     for (const kind of kinds) {
       const label = document.createElement('label');
@@ -90,10 +111,34 @@
       input.type = kind === 'phone' ? 'tel' : kind === 'password' ? 'password' : 'text';
       input.inputMode = kind === 'password' ? 'text' : 'numeric';
       input.autocomplete = {phone: 'tel', code: 'one-time-code', password: 'off'}[kind];
-      input.maxLength = kind === 'phone' ? 20 : kind === 'code' ? 12 : 64;
+      const codeParts = data.fields.filter(field => field.kind === 'code');
+      const codeLength = codeParts.length > 1 && codeParts.every(field => field.max === 1)
+        ? codeParts.length : codeParts[0]?.max;
+      input.maxLength = kind === 'phone' ? 20 : kind === 'code' && codeLength > 1 && codeLength <= 12 ? codeLength : 64;
       input.value = prior[kind] || '';
       label.append(input);
       fields.append(label);
+      if (kind === 'code') {
+        const paste = document.createElement('button');
+        paste.type = 'button';
+        paste.textContent = 'Вставить код';
+        paste.onclick = async () => {
+          try {
+            const text = (await navigator.clipboard.readText()).trim();
+            const pattern = codeLength > 1 && codeLength <= 12
+              ? new RegExp('(?:^|\\D)(\\d{' + codeLength + '})(?!\\d)', 'g')
+              : /(?:^|\D)(\d{4,8})(?!\d)/g;
+            const matches = [...text.matchAll(pattern)];
+            if (matches.length !== 1) throw Error();
+            input.value = matches[0][1];
+            errorLine.textContent = '';
+          } catch {
+            errorLine.textContent = 'Нажми и удерживай поле кода, затем выбери «Вставить».';
+          }
+          input.focus();
+        };
+        fields.append(paste);
+      }
     }
     const actions = data.buttons.slice();
     if (!actions.length && kinds.includes('code')) {

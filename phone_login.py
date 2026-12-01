@@ -24,6 +24,7 @@ PAGE = Path(__file__).with_name("phone_login.html").read_bytes()
 GRAFANA_PAGE = Path(__file__).with_name("grafana_entry.html").read_bytes()
 VIEWPORT = {"width": 420, "height": 780}
 SITE_HOSTS = {"x5club.ru", "id.x5.ru"}
+OTHER_SITES = re.compile(r"^(?!https://(?:x5club\.ru|id\.x5\.ru)(?::443)?(?:/|$))")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 COOKIE = "__Host-x5-phone-login"
 GRAFANA_COOKIE = "__Secure-x5-grafana"
@@ -70,7 +71,7 @@ class LoginServer(HTTPServer):
             )
             self.page = self.context.new_page()
             self.page.set_default_timeout(5_000)
-            self.page.route("**/*", self.guard_navigation)
+            self.page.route(OTHER_SITES, self.guard_navigation)
             self.context.on("page", lambda page: page.close() if page is not self.page else None)
             self.page.goto(CABINET, wait_until="domcontentloaded", timeout=12_000)
         except BrowserError:
