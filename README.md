@@ -106,16 +106,16 @@ Get-Content -Raw -LiteralPath .x5-state/session.json | ssh -p 22 deploy@example.
 
 ## Деплой через GitHub Actions
 
-В приватном репозитории создай окружение `production` в **Settings → Environments**. Воркфлоу `Deploy X5` запускается вручную через **Actions → Deploy X5 → Run workflow**.
+В приватном репозитории открой **Settings → Secrets and variables → Actions → Secrets**. Добавь каждое значение через **New repository secret**. Воркфлоу `Deploy X5` запускается вручную через **Actions → Deploy X5 → Run workflow**.
 
-| Тип | Имя | Значение |
-|---|---|---|
-| Variable | `DEPLOY_HOST` | DNS-имя или IP сервера |
-| Variable | `DEPLOY_USER` | Пользователь SSH с доступом к каталогу проекта и Docker |
-| Variable | `DEPLOY_PORT` | Порт SSH, по умолчанию `22` |
-| Variable | `DEPLOY_PATH` | Абсолютный путь проекта, по умолчанию `/opt/x5` |
-| Secret | `DEPLOY_SSH_KEY` | Закрытый ключ выделенной пары SSH для деплоя |
-| Secret | `DEPLOY_KNOWN_HOSTS` | Полная строка `known_hosts` с проверенным публичным ключом хоста |
+| Имя секрета | Значение |
+|---|---|
+| `DEPLOY_HOST` | DNS-имя или IP сервера без имени пользователя, порта или префикса `ssh` |
+| `DEPLOY_USER` | Пользователь SSH с доступом к каталогу проекта и Docker |
+| `DEPLOY_PORT` | Порт SSH, по умолчанию `22` |
+| `DEPLOY_PATH` | Абсолютный путь проекта, по умолчанию `/opt/x5` |
+| `DEPLOY_SSH_KEY` | Закрытый ключ выделенной пары SSH для деплоя |
+| `DEPLOY_KNOWN_HOSTS` | Полная строка `known_hosts` с проверенным публичным ключом хоста |
 
 Публичную часть деплой-ключа добавь в `~/.ssh/authorized_keys` пользователя деплоя. Ключ хоста возьми из доверенного источника, например консоли сервера, и сверь отпечаток. Для нестандартного порта имя в `known_hosts` обычно пишется как `[example.org]:2222`.
 
