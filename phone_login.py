@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import psycopg
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
+from login_controls import describe_login, interact_login
 from operations import (
     claim_reauth_link, has_grafana_session, init_operations, open_grafana_session,
     reauth_origin, request_sync, update_status,
@@ -143,17 +144,15 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 with psycopg.connect(autocommit=True, connect_timeout=5) as db:
                     self.reply(204 if has_grafana_session(db, ticket.value) else 401)
-            elif self.path in ("/status", "/frame"):
+            elif self.path in ("/status", "/controls"):
                 if not self.authorized():
                     self.reply(401)
                     return
                 self.server.check_login()
-                if self.path == "/status":
-                    self.reply(200, json.dumps({"state": self.server.status}).encode())
-                elif self.server.status == "login":
-                    self.reply(200, self.server.page.screenshot(type="jpeg", quality=60), "image/jpeg")
-                else:
-                    self.reply(204)
+                payload = {"state": self.server.status}
+                if self.path == "/controls" and self.server.status == "login":
+                    payload.update(describe_login(self.server.page))
+                self.reply(200, json.dumps(payload).encode())
             else:
                 self.reply(404)
         except (BrowserError, OSError, psycopg.Error):
@@ -194,30 +193,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.status != "login":
                 self.reply(409)
                 return
-            self.input_action(data)
+            self.reply(interact_login(self.server.page, data))
         except (ValueError, KeyError, TypeError):
             self.reply(400)
         except (BrowserError, OSError, psycopg.Error):
             self.reply(503)
-
-    def input_action(self, data):
-        page = self.server.page
-        kind = data.get("kind")
-        if (kind == "tap" and type(data.get("x")) is int and type(data.get("y")) is int
-                and 0 <= data["x"] < VIEWPORT["width"] and 0 <= data["y"] < VIEWPORT["height"]):
-            page.mouse.click(data["x"], data["y"])
-        elif kind == "text" and isinstance(data.get("text"), str) and len(data["text"]) <= 64:
-            page.keyboard.insert_text(data["text"])
-        elif kind == "key" and data.get("key") in ("Backspace", "Enter", "Tab"):
-            page.keyboard.press(data["key"])
-        elif kind == "scroll" and data.get("direction") in ("up", "down"):
-            page.mouse.move(VIEWPORT["width"] // 2, VIEWPORT["height"] // 2)
-            page.mouse.wheel(0, 410 if data["direction"] == "down" else -410)
-        else:
-            self.reply(400)
-            return
-        self.reply(204)
-
 
 def main():
     origin = reauth_origin(os.environ["X5_REAUTH_URL"])

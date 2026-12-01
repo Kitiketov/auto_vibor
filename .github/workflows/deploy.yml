@@ -41,7 +41,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$keydir/known_hosts"
           git archive --format=tar HEAD -- compose.yaml Dockerfile .dockerignore .env.example \
             requirements.txt schema.sql worker.py x5.py receipts.py planning.py rules.json \
-            operations.py telegram_bot.py phone_login.py phone_login.html grafana_entry.html \
+            operations.py telegram_bot.py phone_login.py phone_login.html login_controls.py grafana_entry.html \
             postgres grafana gateway README.md preferences.json |
             ssh -T -i "$keydir/key" -p "$DEPLOY_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
               -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \

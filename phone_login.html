@@ -6,98 +6,132 @@
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17251d; background: #edf2ef; }
   body { margin: 0; }
-  main { width: min(100% - 24px, 480px); margin: 16px auto; }
-  h1 { margin: 0 0 8px; font-size: 1.4rem; }
-  p { margin: 8px 0; }
-  img { display: block; width: min(100%, 420px, 51vh); min-width: min(100%, 285px); margin: 12px auto; border-radius: 12px; box-shadow: 0 0 0 1px #cad6cd; cursor: pointer; touch-action: manipulation; }
-  button, input { box-sizing: border-box; min-height: 44px; border: 1px solid #96a89b; border-radius: 8px; background: #fff; padding: 8px 12px; font: inherit; }
+  main { width: min(100% - 32px, 420px); margin: clamp(24px, 8vh, 68px) auto; }
+  section { background: white; border-radius: 20px; box-shadow: 0 2px 20px #173a2514; padding: 22px; }
+  h1 { margin: 0 0 12px; font-size: 1.5rem; }
+  p { margin: 8px 0; line-height: 1.4; }
+  label { display: block; margin-top: 16px; }
+  button, input { box-sizing: border-box; width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid #96a89b; border-radius: 10px; padding: 8px 12px; background: white; font: inherit; }
   button { cursor: pointer; }
-  form, nav { display: flex; gap: 6px; margin: 8px 0; }
-  input { flex: 1; min-width: 0; }
-  form button { background: #246340; border-color: #246340; color: #fff; }
-  [hidden] { display: none; }
+  button.primary { background: #246340; border-color: #246340; color: white; }
+  button:disabled { opacity: .48; }
+  #error { color: #8d291f; }
 </style>
 <main>
-  <h1>Вход в X5ID</h1>
-  <p id="status" role="status">Открываем окно входа…</p>
-  <section id="controls" hidden>
-    <p>Нажми на поле в окне X5ID, затем введи данные ниже.</p>
-    <img id="frame" width="420" height="780" alt="Окно X5ID на сервере" style="height: auto">
-    <form id="keyboard" autocomplete="off">
-      <input id="entry" type="password" maxlength="64" autocomplete="off" aria-label="Текст для поля в окне X5ID" placeholder="Текст для выбранного поля" required>
-      <button>Вставить</button>
-    </form>
-    <nav aria-label="Управление окном">
-      <button data-key="Backspace" aria-label="Удалить символ">⌫</button>
-      <button data-key="Enter">Enter</button>
-      <button data-scroll="up" aria-label="Прокрутить вверх">↑</button>
-      <button data-scroll="down" aria-label="Прокрутить вниз">↓</button>
-    </nav>
+  <section>
+    <h1>Вход в X5ID</h1>
+    <p id="status" role="status">Открываем вход…</p>
+    <div id="fields"></div>
+    <div id="buttons"></div>
+    <p id="error" role="alert"></p>
   </section>
 </main>
 <script>
   const statusLine = document.querySelector('#status');
-  const controls = document.querySelector('#controls');
-  const frame = document.querySelector('#frame');
-  const entry = document.querySelector('#entry');
+  const errorLine = document.querySelector('#error');
+  const fields = document.querySelector('#fields');
+  const buttons = document.querySelector('#buttons');
+  const labels = {phone: 'Номер телефона', code: 'Код подтверждения', password: 'Пароль'};
   let running = false;
-  let sending = false;
-  let objectUrl;
+  let busy = false;
+  let signature;
+
   function stop(message) {
     running = false;
-    controls.hidden = true;
-    entry.value = '';
-    frame.removeAttribute('src');
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    fields.replaceChildren();
+    buttons.replaceChildren();
+    errorLine.textContent = '';
     statusLine.textContent = message;
   }
   function post(path, data) {
     return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
   }
-  async function send(action) {
-    if (!running || sending) return;
-    sending = true;
-    try {
-      const response = await post('/input', action);
-      if (response.status === 401 || response.status === 403) stop('Окно закрыто. Запроси новую ссылку через /reauth.');
-      else if (!response.ok && response.status !== 409) statusLine.textContent = 'Действие не выполнено. Попробуй ещё раз.';
-    } catch {
-      statusLine.textContent = 'Связь прервалась. Попробуй ещё раз.';
-    } finally { sending = false; }
+  function values() {
+    return Object.fromEntries([...fields.querySelectorAll('input')].map(input => [input.name, input.value]));
   }
-  frame.addEventListener('click', event => {
-    const box = frame.getBoundingClientRect();
-    send({kind: 'tap', x: Math.floor((event.clientX - box.left) * 420 / box.width),
-      y: Math.floor((event.clientY - box.top) * 780 / box.height)});
-  });
-  document.querySelector('#keyboard').addEventListener('submit', event => {
-    event.preventDefault();
-    if (sending) return;
-    const text = entry.value;
-    entry.value = '';
-    entry.blur();
-    send({kind: 'text', text});
-  });
-  document.querySelectorAll('[data-key]').forEach(button => button.onclick = () => send({kind: 'key', key: button.dataset.key}));
-  document.querySelectorAll('[data-scroll]').forEach(button => button.onclick = () => send({kind: 'scroll', direction: button.dataset.scroll}));
-  async function poll() {
-    if (!running) return;
+  async function send(button) {
+    if (!running || busy) return;
+    const data = button && !button.submit && /назад|другой|способ|отправить|получить|прислать|запросить/i.test(button.label)
+      && button.enabled ? {} : values();
+    busy = true;
+    errorLine.textContent = '';
     try {
-      const response = await fetch('/frame');
-      if (response.status === 401) return stop('Время входа вышло. Запроси новую ссылку через /reauth.');
-      if (response.status === 204) return stop('X5ID подключён. Воркер сам запустит синхронизацию.');
-      if (response.ok && running) {
-        const next = URL.createObjectURL(await response.blob());
-        frame.src = next;
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        objectUrl = next;
-        controls.hidden = false;
-        statusLine.textContent = 'Окно X5ID готово.';
+      const response = await post('/input', {button: button?.id ?? null, label: button?.label, values: data});
+      if (response.status === 401 || response.status === 403) {
+        stop('Ссылка закрыта. Запроси новую через /reauth.');
+      } else if (response.ok) {
+        for (const input of fields.querySelectorAll('input')) input.value = '';
+      } else if (response.status === 422) {
+        errorLine.textContent = 'Проверь, что номер или код введён полностью.';
+      } else if (response.status === 409) {
+        errorLine.textContent = 'Шаг входа изменился. Проверь, что сейчас просит X5ID.';
+      } else {
+        errorLine.textContent = 'Действие не выполнено. Попробуй ещё раз.';
       }
     } catch {
-      statusLine.textContent = 'Открываем соединение заново…';
+      errorLine.textContent = 'Связь прервалась. Попробуй ещё раз.';
+    } finally { busy = false; }
+  }
+  function render(data) {
+    statusLine.textContent = data.messages.join('\n') || 'Продолжи вход в X5ID.';
+    statusLine.style.whiteSpace = 'pre-line';
+    const next = JSON.stringify([data.fields, data.buttons]);
+    if (signature === next) return;
+    signature = next;
+    const prior = values();
+    fields.replaceChildren();
+    buttons.replaceChildren();
+    const kinds = [...new Set(data.fields.map(field => field.kind))];
+    for (const kind of kinds) {
+      const label = document.createElement('label');
+      label.textContent = labels[kind];
+      const input = document.createElement('input');
+      input.name = kind;
+      input.type = kind === 'phone' ? 'tel' : kind === 'password' ? 'password' : 'text';
+      input.inputMode = kind === 'password' ? 'text' : 'numeric';
+      input.autocomplete = {phone: 'tel', code: 'one-time-code', password: 'off'}[kind];
+      input.maxLength = kind === 'phone' ? 20 : kind === 'code' ? 12 : 64;
+      input.value = prior[kind] || '';
+      label.append(input);
+      fields.append(label);
     }
-    if (running) setTimeout(poll, 750);
+    const actions = data.buttons.slice();
+    if (!actions.length && kinds.includes('code')) {
+      actions.push({id: null, label: 'Подтвердить код', submit: true, enabled: true});
+    }
+    const primary = actions.find(action => action.submit) || actions[0];
+    for (const item of actions) {
+      const button = document.createElement('button');
+      button.textContent = item.label;
+      const needsValue = kinds.length && (item.submit || /^(войти|далее|продолжить|подтвердить)/i.test(item.label));
+      button.disabled = !item.enabled && !needsValue;
+      if (item === primary) button.className = 'primary';
+      button.onclick = () => send(item);
+      buttons.append(button);
+    }
+    fields.onkeydown = event => {
+      if (event.key === 'Enter' && primary) {
+        event.preventDefault();
+        send(primary);
+      }
+    };
+  }
+  async function poll() {
+    if (!running) return;
+    if (!busy) {
+      try {
+        const response = await fetch('/controls');
+        if (response.status === 401) return stop('Время входа вышло. Запроси новую ссылку через /reauth.');
+        if (response.ok) {
+          const data = await response.json();
+          if (data.state === 'done') return stop('X5ID подключён. Синхронизация запустится сама.');
+          if (!busy) render(data);
+        }
+      } catch {
+        errorLine.textContent = 'Восстанавливаем соединение…';
+      }
+    }
+    if (running) setTimeout(poll, 800);
   }
   async function start() {
     const token = new URLSearchParams(location.hash.slice(1)).get('login');
