@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+.x5-profile/
+.x5-state/
+.env
+.idea/

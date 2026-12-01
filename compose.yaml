@@ -1,0 +1,77 @@
+x-db-env: &db-env
+  PGHOST: db
+  PGDATABASE: x5
+  PGUSER: x5
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+services:
+  worker:
+    build: .
+    image: x5-worker:local
+    environment:
+      <<: *db-env
+      X5_SESSION_FILE: /state/session.json
+      X5_HISTORY_MONTHS: ${X5_HISTORY_MONTHS:-2}
+      X5_APPLY_STORE: ${X5_APPLY_STORE:-}
+    volumes:
+      - ./.x5-state:/state
+      - ./rules.json:/app/rules.json:ro
+    shm_size: 256mb
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  telegram:
+    image: x5-worker:local
+    pull_policy: never
+    profiles: [telegram]
+    entrypoint: ["python", "/app/telegram_bot.py"]
+    command: []
+    environment:
+      <<: *db-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on:
+      worker:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: x5
+      POSTGRES_USER: x5
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      - ./postgres/grafana.sh:/docker-entrypoint-initdb.d/20-grafana.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U x5 -d x5"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.0.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3330}:3000"
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db:
+  grafana:

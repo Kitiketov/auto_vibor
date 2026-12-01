@@ -1,0 +1,308 @@
+{
+  "uid": "x5-spending",
+  "title": "X5 · Чеки, расходы и кешбэк",
+  "schemaVersion": 41,
+  "version": 1,
+  "timezone": "Asia/Yekaterinburg",
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "refresh": "",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Потрачено",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(sum(paid),0)::double precision AS \"Расходы\" FROM purchase_totals WHERE $__timeFilter(created)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Чеков",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) AS \"Покупки\" FROM purchase_totals WHERE $__timeFilter(created) AND paid >= 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Средний чек",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(avg(paid),0)::double precision AS \"Средний чек\" FROM purchase_totals WHERE $__timeFilter(created) AND paid >= 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Расходы по дням",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('day', created AT TIME ZONE 'Asia/Yekaterinburg') AT TIME ZONE 'Asia/Yekaterinburg' AS \"time\", sum(paid)::double precision AS \"Расходы\" FROM purchase_totals WHERE $__timeFilter(created) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "title": "Расходы по группам продуктов",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(spend_group,'Без группы') AS \"Группа\", round(sum(paid),2)::double precision AS \"Расходы, ₽\" FROM purchase_items WHERE $__timeFilter(created) GROUP BY 1 ORDER BY 2 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "title": "Популярные товары",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT name AS \"Товар\", count(DISTINCT receipt_id) FILTER (WHERE paid >= 0) AS \"Чеков\", round(sum(paid),2)::double precision AS \"Расходы, ₽\" FROM purchase_items WHERE $__timeFilter(created) AND name IS NOT NULL GROUP BY store, coalesce(sku,name),name ORDER BY 2 DESC,3 DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "title": "Рекомендации на текущий месяц",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 15,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE p.store WHEN 'D' THEN 'Пятёрочка' WHEN 'S' THEN 'Перекрёсток' END AS \"Сеть\", pick->>'name' AS \"Категория\", (pick->>'historical_spend')::double precision AS \"Расходы за период, ₽\", (pick->>'estimated_monthly_cashback')::double precision AS \"Оценка кешбэка в месяц, ₽\" FROM category_plans p CROSS JOIN LATERAL jsonb_array_elements(p.recommendations) WITH ORDINALITY AS r(pick,position) WHERE p.month = date_trunc('month', now() AT TIME ZONE 'Asia/Yekaterinburg')::date ORDER BY p.store, r.position"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "title": "Распознано расходов",
+      "type": "table",
+      "gridPos": {
+        "x": 15,
+        "y": 22,
+        "w": 9,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "x5-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "x5-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE store WHEN 'D' THEN 'Пятёрочка' WHEN 'S' THEN 'Перекрёсток' END AS \"Сеть\", matched_pct::double precision AS \"Опознано, %\", history_from AS \"Период с\", history_until - 1 AS \"Период до\", jsonb_array_length(saved_categories) AS \"Уже сохранено\" FROM category_plans WHERE month=date_trunc('month',now() AT TIME ZONE 'Asia/Yekaterinburg')::date ORDER BY store"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}

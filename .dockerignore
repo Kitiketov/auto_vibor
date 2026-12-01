@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!requirements.txt
+!x5.py
+!worker.py
+!planning.py
+!receipts.py
+!rules.json
+!operations.py
+!telegram_bot.py
