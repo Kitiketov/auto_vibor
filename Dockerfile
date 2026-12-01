@@ -9,6 +9,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 pwuser
 COPY x5.py worker.py planning.py receipts.py operations.py telegram_bot.py rules.json ./
+COPY phone_login.py phone_login.html ./
 USER pwuser
 ENTRYPOINT ["python", "/app/worker.py"]
 CMD ["--schedule"]

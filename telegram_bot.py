@@ -6,11 +6,12 @@ import time
 from datetime import datetime, time as wall_time, timedelta
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import psycopg
 
-from operations import init_operations, request_sync
+from operations import init_operations, reauth_link, reauth_origin, request_sync
 from receipts import month_start
 
 
@@ -19,6 +20,7 @@ STORES = {"D": "Пятёрочка", "S": "Перекрёсток"}
 HELP = (
     "/status — состояние воркера и последний успешный импорт\n"
     "/stats — расходы за прошлый месяц\n"
+    "/grafana — дашборд расходов\n"
     "/sync — запустить синхронизацию\n"
     "/reauth — восстановить сессию X5ID"
 )
@@ -56,7 +58,7 @@ class Telegram:
         return self.call("getUpdates", offset=offset, timeout=20, allowed_updates=["message"])
 
     def send(self, message):
-        self.call("sendMessage", chat_id=self.chat, text=message)
+        self.call("sendMessage", chat_id=self.chat, text=message, link_preview_options={"is_disabled": True})
 
 
 def private_sender(update):
@@ -117,10 +119,27 @@ def command_reply(db, update, chat, now):
         return status_text(db, now)
     if command == "/stats":
         return monthly_stats(db, now)[1]
+    if command == "/grafana":
+        url = os.getenv("X5_GRAFANA_URL", "").strip()
+        try:
+            parts = urlsplit(url)
+            if (parts.scheme == "https" and parts.hostname and not parts.username
+                    and not parts.password and not any(char.isspace() for char in url)):
+                return f"Дашборд расходов X5\n{url}"
+        except ValueError:
+            pass
+        return "Ссылка на Grafana ещё не настроена. Укажи HTTPS-адрес дашборда в X5_GRAFANA_URL."
     if command == "/sync":
         request_sync(db)
         return "Запуск поставлен в очередь. Результат смотри в /status."
     if command == "/reauth":
+        origin = os.getenv("X5_REAUTH_URL", "").strip()
+        if origin:
+            try:
+                url = reauth_link(db, reauth_origin(origin))
+            except ValueError:
+                return "Адрес входа с телефона задан неверно. Проверь X5_REAUTH_URL."
+            return f"Открой одноразовую ссылку и пройди вход X5ID. Ссылка действует 10 минут.\n{url}"
         return REAUTH
     if command in ("/start", "/help"):
         return HELP
@@ -162,6 +181,7 @@ def serve(db, bot):
     bot.call("setMyCommands", commands=[
         {"command": command, "description": desc} for command, desc in (
             ("status", "Состояние воркера"), ("stats", "Расходы за прошлый месяц"),
+            ("grafana", "Дашборд расходов"),
             ("sync", "Запустить синхронизацию"), ("reauth", "Восстановить сессию X5ID"),
         )
     ])

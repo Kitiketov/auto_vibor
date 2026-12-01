@@ -8,3 +8,5 @@
 !rules.json
 !operations.py
 !telegram_bot.py
+!phone_login.py
+!phone_login.html

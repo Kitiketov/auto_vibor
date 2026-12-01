@@ -1,3 +1,31 @@
+import hashlib
+import secrets
+from urllib.parse import urlsplit
+
+
+def reauth_origin(value):
+    url = urlsplit(value)
+    if (url.scheme != "https" or not url.hostname or url.username or url.password
+            or url.path not in ("", "/") or url.query or url.fragment):
+        raise ValueError("X5_REAUTH_URL должен быть HTTPS-адресом без пути.")
+    return value.rstrip("/")
+
+
+def reauth_link(db, origin):
+    token = secrets.token_urlsafe(32)
+    db.execute("""
+        INSERT INTO phone_login (id, token_hash, expires_at) VALUES (1, %s, now() + interval '10 minutes')
+        ON CONFLICT (id) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at
+    """, (hashlib.sha256(token.encode()).digest(),))
+    return f"{origin}/#login={token}"
+
+
+def claim_reauth_link(db, token):
+    return db.execute("""
+        DELETE FROM phone_login WHERE id=1 AND token_hash=%s AND expires_at > now() RETURNING id
+    """, (hashlib.sha256(token.encode()).digest(),)).fetchone() is not None
+
+
 def init_operations(db):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(12305, 2)")
@@ -16,6 +44,11 @@ def init_operations(db):
             );
             CREATE TABLE IF NOT EXISTS telegram_cursor (
                 id integer PRIMARY KEY CHECK (id = 1), next_update bigint NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS phone_login (
+                id integer PRIMARY KEY CHECK (id = 1),
+                token_hash bytea NOT NULL,
+                expires_at timestamptz NOT NULL
             );
         """)
 

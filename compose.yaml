@@ -32,6 +32,28 @@ services:
       <<: *db-env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      X5_REAUTH_URL: ${X5_REAUTH_URL:-}
+      X5_GRAFANA_URL: ${X5_GRAFANA_URL:-}
+    depends_on:
+      worker:
+        condition: service_started
+    restart: unless-stopped
+
+  reauth:
+    image: x5-worker:local
+    pull_policy: never
+    profiles: [reauth]
+    entrypoint: ["python", "/app/phone_login.py"]
+    command: []
+    environment:
+      <<: *db-env
+      X5_REAUTH_URL: ${X5_REAUTH_URL:-}
+      X5_SESSION_FILE: /state/session.json
+    ports:
+      - "127.0.0.1:3331:3331"
+    volumes:
+      - ./.x5-state:/state
+    shm_size: 256mb
     depends_on:
       worker:
         condition: service_started

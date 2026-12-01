@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход в X5ID</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17251d; background: #edf2ef; }
+  body { margin: 0; }
+  main { width: min(100% - 24px, 480px); margin: 16px auto; }
+  h1 { margin: 0 0 8px; font-size: 1.4rem; }
+  p { margin: 8px 0; }
+  img { display: block; width: min(100%, 420px, 51vh); min-width: min(100%, 285px); margin: 12px auto; border-radius: 12px; box-shadow: 0 0 0 1px #cad6cd; cursor: pointer; touch-action: manipulation; }
+  button, input { box-sizing: border-box; min-height: 44px; border: 1px solid #96a89b; border-radius: 8px; background: #fff; padding: 8px 12px; font: inherit; }
+  button { cursor: pointer; }
+  form, nav { display: flex; gap: 6px; margin: 8px 0; }
+  input { flex: 1; min-width: 0; }
+  form button { background: #246340; border-color: #246340; color: #fff; }
+  [hidden] { display: none; }
+</style>
+<main>
+  <h1>Вход в X5ID</h1>
+  <p id="status" role="status">Открываем окно входа…</p>
+  <section id="controls" hidden>
+    <p>Нажми на поле в окне X5ID, затем введи данные ниже.</p>
+    <img id="frame" width="420" height="780" alt="Окно X5ID на сервере" style="height: auto">
+    <form id="keyboard" autocomplete="off">
+      <input id="entry" type="password" maxlength="64" autocomplete="off" aria-label="Текст для поля в окне X5ID" placeholder="Текст для выбранного поля" required>
+      <button>Вставить</button>
+    </form>
+    <nav aria-label="Управление окном">
+      <button data-key="Backspace" aria-label="Удалить символ">⌫</button>
+      <button data-key="Enter">Enter</button>
+      <button data-scroll="up" aria-label="Прокрутить вверх">↑</button>
+      <button data-scroll="down" aria-label="Прокрутить вниз">↓</button>
+    </nav>
+  </section>
+</main>
+<script>
+  const statusLine = document.querySelector('#status');
+  const controls = document.querySelector('#controls');
+  const frame = document.querySelector('#frame');
+  const entry = document.querySelector('#entry');
+  let running = false;
+  let sending = false;
+  let objectUrl;
+  function stop(message) {
+    running = false;
+    controls.hidden = true;
+    entry.value = '';
+    frame.removeAttribute('src');
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    statusLine.textContent = message;
+  }
+  function post(path, data) {
+    return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+  }
+  async function send(action) {
+    if (!running || sending) return;
+    sending = true;
+    try {
+      const response = await post('/input', action);
+      if (response.status === 401 || response.status === 403) stop('Окно закрыто. Запроси новую ссылку через /reauth.');
+      else if (!response.ok && response.status !== 409) statusLine.textContent = 'Действие не выполнено. Попробуй ещё раз.';
+    } catch {
+      statusLine.textContent = 'Связь прервалась. Попробуй ещё раз.';
+    } finally { sending = false; }
+  }
+  frame.addEventListener('click', event => {
+    const box = frame.getBoundingClientRect();
+    send({kind: 'tap', x: Math.floor((event.clientX - box.left) * 420 / box.width),
+      y: Math.floor((event.clientY - box.top) * 780 / box.height)});
+  });
+  document.querySelector('#keyboard').addEventListener('submit', event => {
+    event.preventDefault();
+    if (sending) return;
+    const text = entry.value;
+    entry.value = '';
+    entry.blur();
+    send({kind: 'text', text});
+  });
+  document.querySelectorAll('[data-key]').forEach(button => button.onclick = () => send({kind: 'key', key: button.dataset.key}));
+  document.querySelectorAll('[data-scroll]').forEach(button => button.onclick = () => send({kind: 'scroll', direction: button.dataset.scroll}));
+  async function poll() {
+    if (!running) return;
+    try {
+      const response = await fetch('/frame');
+      if (response.status === 401) return stop('Время входа вышло. Запроси новую ссылку через /reauth.');
+      if (response.status === 204) return stop('X5ID подключён. Воркер сам запустит синхронизацию.');
+      if (response.ok && running) {
+        const next = URL.createObjectURL(await response.blob());
+        frame.src = next;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = next;
+        controls.hidden = false;
+        statusLine.textContent = 'Окно X5ID готово.';
+      }
+    } catch {
+      statusLine.textContent = 'Открываем соединение заново…';
+    }
+    if (running) setTimeout(poll, 750);
+  }
+  async function start() {
+    const token = new URLSearchParams(location.hash.slice(1)).get('login');
+    if (token) history.replaceState(null, '', location.pathname);
+    try {
+      const response = token ? await post('/claim', {token}) : await fetch('/status');
+      if (!response.ok) return stop('Ссылка недоступна. Запроси новую через /reauth.');
+      running = true;
+      poll();
+    } catch { stop('Окно входа недоступно. Запроси новую ссылку через /reauth.'); }
+  }
+  start();
+</script>
